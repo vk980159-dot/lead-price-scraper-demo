@@ -3,7 +3,7 @@
 A Python & Streamlit web automation dashboard built for e-commerce sellers, marketing agencies, and local B2B outreach teams to extract structured product pricing and local business leads directly into Excel/CSV reports.
 
 ## Live Demo
-🔗 **Live App:** https://lead-price-scraper-demo-wzgxpenzrufdbdle7umly.streamlit.app
+🔗 **Live App:** https://lead-price-scraper-demo-wzgxpenzrufcbdle7ucnly.streamlit.app/
 
 ## Key Features
 - **E-Commerce Price & Stock Tracker:** Extracts product titles, prices, stock availability, and ratings across multi-page catalogs with instant `.xlsx` and `.csv` export.
