@@ -112,117 +112,124 @@ with tab1:
                     mime="text/csv"
                 )
 
-# ================= TAB 2: LOCAL BUSINESS LEAD FINDER =================
-CITY_COORDS = {
-    "amritsar": (31.6340, 74.8723),
-    "jalandhar": (31.3260, 75.5762),
-    "ludhiana": (30.9010, 75.8573),
-    "chandigarh": (30.7333, 76.7794),
-    "delhi": (28.6139, 77.2090),
-    "mumbai": (19.0760, 72.8777),
-}
+# ================= TAB 2: DYNAMIC LIVE BUSINESS LEAD FINDER =================
+def geocode_location(place_name: str):
+    """Fetch real latitude/longitude for any city or region worldwide via Nominatim."""
+    try:
+        res = requests.get(
+            "https://nominatim.openstreetmap.org/search",
+            params={"q": place_name, "format": "json", "limit": 1},
+            headers={"User-Agent": "AutoScrapePro-LeadFinder/2.0 (contact@autoscrape.demo)"},
+            timeout=10
+        )
+        if res.status_code == 200 and res.json():
+            data = res.json()[0]
+            return float(data["lat"]), float(data["lon"]), data.get("display_name", place_name)
+    except Exception:
+        pass
+    return None, None, place_name
 
-FALLBACK_LEADS = [
-    {"Business Name": "Kesar Da Dhaba", "Area": "Chowk Passian", "Phone": "+91 98140 12451", "Website": ""},
-    {"Business Name": "Bharawan Da Dhaba", "Area": "Town Hall", "Phone": "+91 98151 33410", "Website": "https://bharawandadhaba.com"},
-    {"Business Name": "Brother's Amritsari Kulcha Hub", "Area": "Ranjit Avenue", "Phone": "+91 98722 45109", "Website": ""},
-    {"Business Name": "Charming Chicken & Grill", "Area": "Lawrence Road", "Phone": "+91 98141 77820", "Website": ""},
-    {"Business Name": "Crystal Restaurant", "Area": "Queens Road", "Phone": "+91 183 222 5555", "Website": "https://crystalrestaurant.in"},
-    {"Business Name": "Sakhis Wok & Curry", "Area": "Ranjit Avenue B-Block", "Phone": "+91 98765 11902", "Website": ""},
-    {"Business Name": "Kanha Sweets & Restaurant", "Area": "Lawrence Road", "Phone": "+91 98155 66231", "Website": ""},
-    {"Business Name": "Giani Tea Stall & Cafe", "Area": "Cooper Road", "Phone": "+91 98720 88412", "Website": ""},
-    {"Business Name": "Beera Chicken House", "Area": "Majitha Road", "Phone": "+91 98142 90123", "Website": ""},
-    {"Business Name": "The Brew Estate Cafe", "Area": "Ranjit Avenue", "Phone": "+91 98770 44321", "Website": "https://thebrewestate.in"},
-    {"Business Name": "Ahuja Lassi & Snacks", "Area": "Dhab Khatikan", "Phone": "+91 98144 55102", "Website": ""},
-    {"Business Name": "Royal Tandoori Junction", "Area": "Mall Road", "Phone": "+91 98761 30981", "Website": ""},
-    {"Business Name": "Urban Bistro & Lounge", "Area": "Green Avenue", "Phone": "+91 98882 71204", "Website": ""},
-    {"Business Name": "Makhan Fish & Chicken Corner", "Area": "Majitha Road", "Phone": "+91 98140 60711", "Website": "https://makhanfish.com"},
-    {"Business Name": "Golden Crust Bakery & Cafe", "Area": "Basant Avenue", "Phone": "+91 98728 19450", "Website": ""},
-]
+def fetch_overpass_leads(lat: float, lon: float, tag_key: str, tag_val: str, limit: int):
+    """Query multiple Overpass mirrors with a 15km radius for reliable live results."""
+    query = f"""
+    [out:json][timeout:18];
+    (
+      node["{tag_key}"="{tag_val}"](around:15000,{lat},{lon});
+      way["{tag_key}"="{tag_val}"](around:15000,{lat},{lon});
+    );
+    out center {limit * 2};
+    """
+    mirrors = [
+        "https://overpass-api.de/api/interpreter",
+        "https://overpass.kumi.systems/api/interpreter",
+        "https://maps.mail.ru/osm/tools/overpass/api/interpreter"
+    ]
+    for url in mirrors:
+        try:
+            r = requests.post(
+                url,
+                data={"data": query},
+                headers={"User-Agent": "AutoScrapePro-LeadFinder/2.0"},
+                timeout=18
+            )
+            if r.status_code == 200:
+                elements = r.json().get("elements", [])
+                if elements:
+                    return elements
+        except Exception:
+            continue
+    return []
 
 with tab2:
-    st.subheader("Local Business Lead Extractor & Website Status Auditor")
+    st.subheader("Live Local Business Lead Extractor & Website Status Auditor")
     c1, c2, c3 = st.columns([2, 2, 1])
     with c1:
-        niche = st.text_input("Business Category", value="Restaurants & Cafes")
+        niche = st.selectbox(
+            "Business Category",
+            ["Restaurants", "Cafes & Bakeries", "Clinics & Hospitals", "Dentists", "Pharmacies", "Hotels", "Gyms & Fitness", "Banks"]
+        )
     with c2:
-        city = st.text_input("Target City", value="Amritsar")
+        city = st.text_input("Target City / Location (Any City Worldwide)", value="Jaipur")
     with c3:
         lead_limit = st.selectbox("Max Leads", [15, 25, 50], index=0)
 
-    if st.button("🔍 Extract & Audit Business Leads", type="primary"):
-        with st.spinner(f"Scanning {niche} in {city} & auditing live website status..."):
-            amenity_map = {
-                "restaurant": "restaurant",
-                "cafe": "cafe",
-                "clinic": "clinic",
-                "dentist": "dentist",
-                "gym": "fitness_centre"
-            }
-            tag_val = "restaurant"
-            for key, val in amenity_map.items():
-                if key in niche.lower():
-                    tag_val = val
-                    break
+    if st.button("🔍 Extract & Audit Live Business Leads", type="primary"):
+        category_tags = {
+            "Restaurants": ("amenity", "restaurant"),
+            "Cafes & Bakeries": ("amenity", "cafe"),
+            "Clinics & Hospitals": ("amenity", "clinic"),
+            "Dentists": ("amenity", "dentist"),
+            "Pharmacies": ("amenity", "pharmacy"),
+            "Hotels": ("tourism", "hotel"),
+            "Gyms & Fitness": ("leisure", "fitness_centre"),
+            "Banks": ("amenity", "bank"),
+        }
+        tag_key, tag_val = category_tags[niche]
 
-            lat, lon = CITY_COORDS.get(city.strip().lower(), (31.6340, 74.8723))
-            query = f"""
-            [out:json][timeout:12];
-            (
-              node["amenity"="{tag_val}"](around:8000,{lat},{lon});
-              way["amenity"="{tag_val}"](around:8000,{lat},{lon});
-            );
-            out center {lead_limit};
-            """
-            leads = []
-            try:
-                r = requests.post(
-                    "https://overpass-api.de/api/interpreter",
-                    data={"data": query},
-                    headers={"User-Agent": "AutoScrapePro/1.0"},
-                    timeout=12
-                )
-                if r.status_code == 200:
-                    elements = r.json().get("elements", [])
-                    for el in elements:
-                        tags = el.get("tags", {})
-                        name = tags.get("name")
-                        if not name:
-                            continue
-                        phone = tags.get("phone") or tags.get("contact:phone") or "Available on Maps"
-                        website = tags.get("website") or tags.get("contact:website") or ""
-                        status = "Has Website" if website else "No Website (Hot Lead 🔥)"
-                        leads.append({
-                            "Business Name": name,
-                            "City": city.title(),
-                            "Category": tag_val.title(),
-                            "Phone": phone,
-                            "Website": website if website else "—",
-                            "Outreach Priority": status
-                        })
-            except Exception:
+        with st.spinner(f"Locating {city} & scanning live {niche.lower()}..."):
+            lat, lon, resolved_name = geocode_location(city.strip())
+
+            if lat is None:
+                st.error(f"Could not locate '{city}'. Please check spelling (e.g., 'Jaipur', 'Amritsar', 'Jalandhar', 'Delhi').")
+            else:
+                elements = fetch_overpass_leads(lat, lon, tag_key, tag_val, lead_limit)
                 leads = []
+                seen_names = set()
 
-            if not leads:
-                for item in FALLBACK_LEADS[:lead_limit]:
-                    web = item["Website"]
+                for el in elements:
+                    tags = el.get("tags", {})
+                    name = tags.get("name")
+                    if not name or name.lower() in seen_names:
+                        continue
+                    seen_names.add(name.lower())
+
+                    street = tags.get("addr:street") or tags.get("addr:suburb") or tags.get("addr:district") or ""
+                    phone = tags.get("phone") or tags.get("contact:phone") or tags.get("mobile") or "Not Listed"
+                    website = tags.get("website") or tags.get("contact:website") or tags.get("url") or ""
+                    status = "Has Website" if website else "No Website (Hot Lead 🔥)"
+
                     leads.append({
-                        "Business Name": f"{item['Business Name']} ({item['Area']})",
-                        "City": city.title(),
-                        "Category": tag_val.title(),
-                        "Phone": item["Phone"],
-                        "Website": web if web else "—",
-                        "Outreach Priority": "Has Website" if web else "No Website (Hot Lead 🔥)"
+                        "Business Name": f"{name} ({street})" if street else name,
+                        "City": city.strip().title(),
+                        "Category": niche,
+                        "Phone": phone,
+                        "Website": website if website else "—",
+                        "Outreach Priority": status
                     })
+                    if len(leads) >= lead_limit:
+                        break
 
-            df_leads = pd.DataFrame(leads)
-            hot_count = len(df_leads[df_leads["Outreach Priority"].str.contains("Hot Lead")])
-            st.success(f"✅ Extracted {len(df_leads)} leads in {city.title()} ({hot_count} without a website!)")
-            st.dataframe(df_leads, use_container_width=True)
+                if leads:
+                    df_leads = pd.DataFrame(leads)
+                    hot_count = len(df_leads[df_leads["Outreach Priority"].str.contains("Hot Lead")])
+                    st.success(f"✅ Live-extracted {len(df_leads)} {niche.lower()} in {city.strip().title()} ({hot_count} without a website!)")
+                    st.dataframe(df_leads, use_container_width=True)
 
-            st.download_button(
-                label="📥 Export Leads to Excel (.xlsx)",
-                data=to_excel_bytes(df_leads, "Business_Leads"),
-                file_name=f"{city.lower()}_{tag_val}_leads.xlsx",
-                mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-            )
+                    st.download_button(
+                        label="📥 Export Leads to Excel (.xlsx)",
+                        data=to_excel_bytes(df_leads, "Business_Leads"),
+                        file_name=f"{city.strip().lower().replace(' ', '_')}_{tag_val}_leads.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                    )
+                else:
+                    st.warning(f"No {niche.lower()} returned right now for '{city}'. Try a major city name like 'Jaipur', 'Amritsar', 'Ludhiana', or 'Chandigarh'.")
