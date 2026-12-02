@@ -113,7 +113,8 @@ with tab1:
                 )
 
 # ================= TAB 2: DYNAMIC LIVE BUSINESS LEAD FINDER =================
-STATE_TO_CAPITAL = {
+REGION_TO_HUB = {
+    # Indian States
     "bihar": "Patna",
     "rajasthan": "Jaipur",
     "rajsthan": "Jaipur",
@@ -135,13 +136,28 @@ STATE_TO_CAPITAL = {
     "assam": "Guwahati",
     "himachal pradesh": "Shimla",
     "uttarakhand": "Dehradun",
+    # Countries
+    "india": "New Delhi",
+    "russia": "Moscow",
+    "usa": "New York",
+    "united states": "New York",
+    "uk": "London",
+    "united kingdom": "London",
+    "canada": "Toronto",
+    "australia": "Sydney",
+    "germany": "Berlin",
+    "france": "Paris",
+    "japan": "Tokyo",
+    "uae": "Dubai",
+    "china": "Shanghai",
+    "brazil": "Sao Paulo",
 }
 
 def geocode_location(place_name: str):
-    """Cloud-safe dual geocoder (Open-Meteo + Photon) that never blocks cloud IPs."""
-    clean_query = STATE_TO_CAPITAL.get(place_name.strip().lower(), place_name.strip())
+    """Cloud-safe dual geocoder mapping states/countries to major commercial hubs."""
+    clean_query = REGION_TO_HUB.get(place_name.strip().lower(), place_name.strip())
 
-    # 1. Open-Meteo Geocoding API (Fast, keyless, zero cloud rate-limits)
+    # 1. Open-Meteo Geocoding API
     try:
         r = requests.get(
             "https://geocoding-api.open-meteo.com/v1/search",
@@ -160,7 +176,7 @@ def geocode_location(place_name: str):
         r = requests.get(
             "https://photon.komoot.io/api/",
             params={"q": clean_query, "limit": 1},
-            headers={"User-Agent": "AutoScrapePro/2.1"},
+            headers={"User-Agent": "AutoScrapePro/2.2"},
             timeout=10
         )
         if r.status_code == 200 and r.json().get("features"):
@@ -194,7 +210,7 @@ def fetch_overpass_leads(lat: float, lon: float, tag_key: str, tag_val: str, lim
             r = requests.post(
                 url,
                 data={"data": query},
-                headers={"User-Agent": "AutoScrapePro/2.1"},
+                headers={"User-Agent": "AutoScrapePro/2.2"},
                 timeout=18
             )
             if r.status_code == 200:
@@ -214,7 +230,7 @@ with tab2:
             ["Restaurants", "Cafes & Bakeries", "Clinics & Hospitals", "Dentists", "Pharmacies", "Hotels", "Gyms & Fitness", "Banks"]
         )
     with c2:
-        city = st.text_input("Target City / State (Any Location Worldwide)", value="Patna")
+        city = st.text_input("Target City / State / Country", value="Amritsar")
     with c3:
         lead_limit = st.selectbox("Max Leads", [15, 25, 50], index=0)
 
