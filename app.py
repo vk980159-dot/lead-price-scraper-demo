@@ -113,24 +113,69 @@ with tab1:
                 )
 
 # ================= TAB 2: DYNAMIC LIVE BUSINESS LEAD FINDER =================
+STATE_TO_CAPITAL = {
+    "bihar": "Patna",
+    "rajasthan": "Jaipur",
+    "rajsthan": "Jaipur",
+    "punjab": "Ludhiana",
+    "haryana": "Gurugram",
+    "uttar pradesh": "Lucknow",
+    "up": "Lucknow",
+    "maharashtra": "Mumbai",
+    "gujarat": "Ahmedabad",
+    "west bengal": "Kolkata",
+    "karnataka": "Bengaluru",
+    "tamil nadu": "Chennai",
+    "telangana": "Hyderabad",
+    "kerala": "Kochi",
+    "madhya pradesh": "Indore",
+    "mp": "Indore",
+    "jharkhand": "Ranchi",
+    "odisha": "Bhubaneswar",
+    "assam": "Guwahati",
+    "himachal pradesh": "Shimla",
+    "uttarakhand": "Dehradun",
+}
+
 def geocode_location(place_name: str):
-    """Fetch real latitude/longitude for any city or region worldwide via Nominatim."""
+    """Cloud-safe dual geocoder (Open-Meteo + Photon) that never blocks cloud IPs."""
+    clean_query = STATE_TO_CAPITAL.get(place_name.strip().lower(), place_name.strip())
+
+    # 1. Open-Meteo Geocoding API (Fast, keyless, zero cloud rate-limits)
     try:
-        res = requests.get(
-            "https://nominatim.openstreetmap.org/search",
-            params={"q": place_name, "format": "json", "limit": 1},
-            headers={"User-Agent": "AutoScrapePro-LeadFinder/2.0 (contact@autoscrape.demo)"},
+        r = requests.get(
+            "https://geocoding-api.open-meteo.com/v1/search",
+            params={"name": clean_query, "count": 1, "language": "en", "format": "json"},
             timeout=10
         )
-        if res.status_code == 200 and res.json():
-            data = res.json()[0]
-            return float(data["lat"]), float(data["lon"]), data.get("display_name", place_name)
+        if r.status_code == 200 and r.json().get("results"):
+            hit = r.json()["results"][0]
+            label = f"{hit['name']}, {hit.get('country', '')}".strip(", ")
+            return float(hit["latitude"]), float(hit["longitude"]), label
     except Exception:
         pass
-    return None, None, place_name
+
+    # 2. Fallback: Komoot Photon Geocoder
+    try:
+        r = requests.get(
+            "https://photon.komoot.io/api/",
+            params={"q": clean_query, "limit": 1},
+            headers={"User-Agent": "AutoScrapePro/2.1"},
+            timeout=10
+        )
+        if r.status_code == 200 and r.json().get("features"):
+            feat = r.json()["features"][0]
+            lon, lat = feat["geometry"]["coordinates"]
+            props = feat.get("properties", {})
+            label = props.get("name") or clean_query.title()
+            return float(lat), float(lon), label
+    except Exception:
+        pass
+
+    return None, None, clean_query
 
 def fetch_overpass_leads(lat: float, lon: float, tag_key: str, tag_val: str, limit: int):
-    """Query multiple Overpass mirrors with a 15km radius for reliable live results."""
+    """Query multiple Overpass mirrors within 15km for live businesses."""
     query = f"""
     [out:json][timeout:18];
     (
@@ -149,7 +194,7 @@ def fetch_overpass_leads(lat: float, lon: float, tag_key: str, tag_val: str, lim
             r = requests.post(
                 url,
                 data={"data": query},
-                headers={"User-Agent": "AutoScrapePro-LeadFinder/2.0"},
+                headers={"User-Agent": "AutoScrapePro/2.1"},
                 timeout=18
             )
             if r.status_code == 200:
@@ -169,7 +214,7 @@ with tab2:
             ["Restaurants", "Cafes & Bakeries", "Clinics & Hospitals", "Dentists", "Pharmacies", "Hotels", "Gyms & Fitness", "Banks"]
         )
     with c2:
-        city = st.text_input("Target City / Location (Any City Worldwide)", value="Jaipur")
+        city = st.text_input("Target City / State (Any Location Worldwide)", value="Patna")
     with c3:
         lead_limit = st.selectbox("Max Leads", [15, 25, 50], index=0)
 
@@ -187,10 +232,10 @@ with tab2:
         tag_key, tag_val = category_tags[niche]
 
         with st.spinner(f"Locating {city} & scanning live {niche.lower()}..."):
-            lat, lon, resolved_name = geocode_location(city.strip())
+            lat, lon, resolved_name = geocode_location(city)
 
             if lat is None:
-                st.error(f"Could not locate '{city}'. Please check spelling (e.g., 'Jaipur', 'Amritsar', 'Jalandhar', 'Delhi').")
+                st.error(f"Could not locate '{city}'. Try a valid city name like 'Patna', 'Jaipur', 'Amritsar', or 'Delhi'.")
             else:
                 elements = fetch_overpass_leads(lat, lon, tag_key, tag_val, lead_limit)
                 leads = []
@@ -210,7 +255,7 @@ with tab2:
 
                     leads.append({
                         "Business Name": f"{name} ({street})" if street else name,
-                        "City": city.strip().title(),
+                        "Location": resolved_name,
                         "Category": niche,
                         "Phone": phone,
                         "Website": website if website else "—",
@@ -222,14 +267,14 @@ with tab2:
                 if leads:
                     df_leads = pd.DataFrame(leads)
                     hot_count = len(df_leads[df_leads["Outreach Priority"].str.contains("Hot Lead")])
-                    st.success(f"✅ Live-extracted {len(df_leads)} {niche.lower()} in {city.strip().title()} ({hot_count} without a website!)")
+                    st.success(f"✅ Live-extracted {len(df_leads)} {niche.lower()} in {resolved_name} ({hot_count} without a website!)")
                     st.dataframe(df_leads, use_container_width=True)
 
                     st.download_button(
                         label="📥 Export Leads to Excel (.xlsx)",
                         data=to_excel_bytes(df_leads, "Business_Leads"),
-                        file_name=f"{city.strip().lower().replace(' ', '_')}_{tag_val}_leads.xlsx",
+                        file_name=f"{resolved_name.split(',')[0].lower().replace(' ', '_')}_{tag_val}_leads.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                     )
                 else:
-                    st.warning(f"No {niche.lower()} returned right now for '{city}'. Try a major city name like 'Jaipur', 'Amritsar', 'Ludhiana', or 'Chandigarh'.")
+                    st.warning(f"No live {niche.lower()} returned right now for '{resolved_name}'. Try a nearby major city.")
